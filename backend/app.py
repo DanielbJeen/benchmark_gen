@@ -9,7 +9,9 @@ from flask import Flask, jsonify, request
 from models import db, Run, Persona, Evaluation
 from sqlalchemy import text
 from dotenv import load_dotenv
-from qa_generator import SyntheticQAGenerator 
+from qa_generation import OrchestratorQAGenerator
+import tempfile
+import shutil
 
 load_dotenv()
 
@@ -182,27 +184,31 @@ def create_app():
 
     @app.route('/generate', methods=['POST'])
     def generate_qa():
-        """Generate synthetic Q&A dataset from documents."""
+        """Generate synthetic Q&A dataset from uploaded documents."""
+        temp_dir = None
         try:
-            data = request.get_json()
-            if not data:
-                return jsonify({"error": "No JSON payload provided"}), 400
+            # Check if this is a form-data request
+            if 'multipart/form-data' not in request.content_type:
+                return jsonify({"error": "Expected multipart/form-data payload"}), 400
 
-            source_path = data.get('source_path')
-            num_questions = data.get('num_questions', 10)
+            num_questions = int(request.form.get('num_questions', 10))
+            files = request.files.getlist('files')
 
-            if not source_path:
-                return jsonify({"error": "source_path is required"}), 400
+            if not files or len(files) == 0 or all(f.filename == '' for f in files):
+                return jsonify({"error": "No files uploaded"}), 400
 
-            if not os.path.exists(source_path):
-                return jsonify({"error": f"Path {source_path} does not exist"}), 400
-
-            if not isinstance(num_questions, int) or num_questions <= 0:
+            if num_questions <= 0:
                 return jsonify({"error": "num_questions must be a positive integer"}), 400
 
-            personas_path = os.path.join(os.path.dirname(__file__), 'personas.md')
-            generator = SyntheticQAGenerator(personas_path=personas_path)
-            result = generator.generate_dataset(source_path, num_questions)
+            # Create a temporary directory to save uploaded files
+            temp_dir = tempfile.mkdtemp()
+            for file in files:
+                if file.filename:
+                    file_path = os.path.join(temp_dir, file.filename)
+                    file.save(file_path)
+
+            generator = OrchestratorQAGenerator()
+            result = generator.generate_dataset(temp_dir, num_questions)
 
             if "error" in result:
                 return jsonify(result), 400
@@ -212,6 +218,13 @@ def create_app():
         except Exception as e:
             print(f"❌ Generation error: {e}")
             return jsonify({"error": str(e)}), 500
+        finally:
+            # Clean up the temporary directory
+            if temp_dir and os.path.exists(temp_dir):
+                try:
+                    shutil.rmtree(temp_dir)
+                except Exception as e:
+                    print(f"⚠️  Could not remove temp dir {temp_dir}: {e}")
 
     return app
 

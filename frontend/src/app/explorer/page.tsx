@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
@@ -147,6 +147,46 @@ export default function Explorer() {
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [search, setSearch] = useState("")
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("evalstream_generated_qa")
+      if (stored) {
+        const results = JSON.parse(stored)
+        if (Array.isArray(results) && results.length > 0) {
+          const docMap = new Map<string, DocumentChunk>()
+          
+          results.forEach((res: any, idx: number) => {
+            const primaryDoc = res.documents?.[0] || "unknown_document.txt"
+            if (!docMap.has(primaryDoc)) {
+              let methodVal: Method = "representative"
+              if (res.method === "personas (config)") methodVal = "personas"
+              else if (res.method === "multi-doc") methodVal = "multi-doc"
+              else if (res.method === "template") methodVal = "representative"
+
+              docMap.set(primaryDoc, {
+                id: `gen-doc-${idx}`,
+                filename: primaryDoc,
+                snippet: "Extracted from source document...",
+                method: methodVal,
+                pairs: []
+              })
+            }
+            const chunk = docMap.get(primaryDoc)!
+            chunk.pairs.push({
+              id: `gen-qa-${idx}`,
+              question: res.question,
+              answer: res.answer
+            })
+          })
+          
+          setChunks(Array.from(docMap.values()))
+        }
+      }
+    } catch (e) {
+      console.error("Failed to parse generated QA from localStorage", e)
+    }
+  }, [])
 
   // ── expand / collapse ──
   const toggleExpand = (id: string) => {

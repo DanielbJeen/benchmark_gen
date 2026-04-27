@@ -2,7 +2,6 @@
 Microservice for generating synthetic Q&A datasets using local LLMs (Ollama) 
 with multi-document reasoning and specific personas.
 """
-
 import os
 import re
 import json
@@ -107,7 +106,7 @@ class DocumentProcessor:
             chunks.extend(self.text_splitter.split_documents([doc]))
         return chunks
 
-    def compute_embeddings(self, chunks: List[Document]) -> np.ndarray:
+    def create_embeddings(self, chunks: List[Document]) -> np.ndarray:
         texts = [c.page_content for c in chunks]
         return self.embedding_model.encode(texts)
 
@@ -143,7 +142,7 @@ class QAGenerator:
             "by reading BOTH documents.\n"
             "Provide a clear answer that names both documents and explains the conflict.\n\n"
             "Respond with valid JSON only — no markdown fences:\n"
-            '{"reasoning_type": "contradiction", "question": "...", "answer": "..."}'
+            '{{"reasoning_type": "contradiction", "question": "...", "answer": "..."}}'
         ),
         "synthesis": (
             "You are an analyst synthesizing complementary information across documents.\n\n"
@@ -153,7 +152,7 @@ class QAGenerator:
             "that together produce a complete, richer answer than either document provides alone.\n"
             "Create a question that can ONLY be fully answered by combining facts from BOTH sources.\n\n"
             "Respond with valid JSON only — no markdown fences:\n"
-            '{"reasoning_type": "synthesis", "question": "...", "answer": "..."}'
+            '{{"reasoning_type": "synthesis", "question": "...", "answer": "..."}}'
         ),
         "gap_analysis": (
             "You are an analyst mapping processes that span multiple documents.\n\n"
@@ -163,7 +162,7 @@ class QAGenerator:
             "COMPLETED, extended, or resolved in the other. Create a question about how this "
             "cross-document process works end-to-end.\n\n"
             "Respond with valid JSON only — no markdown fences:\n"
-            '{"reasoning_type": "gap_analysis", "question": "...", "answer": "..."}'
+            '{{"reasoning_type": "gap_analysis", "question": "...", "answer": "..."}}'
         ),
     }
 
@@ -185,21 +184,21 @@ class QAGenerator:
         "Example 1:\n"
         "  Document: The system uses AES-256 encryption for all data at rest. "
         "Keys are rotated every 90 days automatically.\n"
-        '  Output: {"question": "How does the system protect data at rest and how often '
+        '  Output: {{"question": "How does the system protect data at rest and how often '
         'are encryption keys rotated?", "answer": "The system uses AES-256 encryption '
         'for all data at rest. Encryption keys are automatically rotated every 90 days '
-        'to minimise exposure risk."}\n\n'
+        'to minimise exposure risk."}}\n\n'
         "Example 2:\n"
         "  Document: Onboarding requires three steps: account creation, role assignment "
         "by an admin, and a mandatory security training module completion.\n"
-        '  Output: {"question": "What steps must a new user complete during onboarding?", '
+        '  Output: {{"question": "What steps must a new user complete during onboarding?", '
         '"answer": "New users must complete three steps in order: (1) create an account, '
         '(2) have a role assigned by an administrator, and (3) complete the mandatory '
-        'security training module."}\n\n'
+        'security training module."}}\n\n'
         "Now generate a Q&A pair for the following excerpt from '{doc_name}':\n\n"
         "{chunk}\n\n"
         "Respond with valid JSON only — no markdown fences:\n"
-        '{"question": "...", "answer": "..."}'
+        '{{"question": "...", "answer": "..."}}'
     )
 
     def __init__(self, model_name: str = "llama3.2"):
@@ -369,7 +368,7 @@ class OrchestratorQAGenerator:
             return {"error": "No content could be extracted from documents"}
 
         print(f"  → {len(documents)} documents | {len(chunks)} chunks")
-        embeddings     = self.doc_processor.compute_embeddings(chunks)
+        embeddings     = self.doc_processor.create_embeddings(chunks)
         semantic_pairs = self.doc_processor.find_semantic_pairs(chunks, embeddings)
         print(f"  → {len(semantic_pairs)} cross-doc semantic pairs (from DAL)")
 
@@ -435,3 +434,8 @@ class OrchestratorQAGenerator:
             "total_generated": len(results),
             "results": results[:num_questions],
         }
+
+
+if __name__ == "__main__":
+    orchestrator = OrchestratorQAGenerator()
+    qa_data = orchestrator.generate_dataset(source_path="./Docs", num_questions=10)

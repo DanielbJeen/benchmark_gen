@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useRef, useCallback, useEffect } from "react"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
@@ -141,6 +142,7 @@ export default function CommandCenter() {
   const [files, setFiles] = useState<File[]>([])
   const [dragOver, setDragOver] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const router = useRouter()
 
   // Config bar
   const [parser] = useState("PyMuPDF")
@@ -196,18 +198,27 @@ export default function CommandCenter() {
     setIgniting(true)
     setResult(null)
     try {
+      const formData = new FormData()
+      files.forEach((file) => formData.append("files", file))
+      formData.append("num_questions", "10")
+
       const res = await fetch("http://localhost:5000/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          source_path: files[0].name,
-          num_questions: 10,
-          methods: Array.from(methods),
-          personas: nodes.map((n) => ({ name: n.label, weight: n.weight, prompt: n.prompt })),
-        }),
+        body: formData,
       })
       const data = await res.json()
-      setResult(res.ok ? `✅ Generated ${data.total_qa_pairs ?? "?"} Q&A pairs.` : `❌ ${data.error}`)
+      
+      if (res.ok) {
+        setResult(`✅ Generated ${data.total_generated ?? "?"} Q&A pairs. Redirecting...`)
+        if (data.results) {
+          localStorage.setItem("evalstream_generated_qa", JSON.stringify(data.results))
+        }
+        setTimeout(() => {
+          router.push("/explorer")
+        }, 1000)
+      } else {
+        setResult(`❌ ${data.error}`)
+      }
     } catch {
       setResult("❌ Could not reach the backend.")
     } finally {
