@@ -146,7 +146,8 @@ export default function CommandCenter() {
 
   // Config bar
   const [parser] = useState("PyMuPDF")
-  const [embedding] = useState("text-embedding-3-small")
+  const [embedding] = useState("nomic-embed-text")
+  const [model] = useState("Ollama 3.2")
 
   // Methods
   const [methods, setMethods] = useState<Set<Method>>(new Set(["personas", "multi-doc"]))
@@ -309,6 +310,11 @@ export default function CommandCenter() {
         <div className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">Embedding:</span>
           <span className="font-mono font-medium">{embedding}</span>
+        </div> 
+        <div className="w-px h-4 bg-border" />
+        <div className="flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Model:</span>
+          <span className="font-mono font-medium">{model}</span>
         </div>
       </div>
 

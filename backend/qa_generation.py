@@ -8,31 +8,16 @@ import json
 import glob
 from typing import List, Dict, Optional, Tuple
 
-import numpy as np
 import ollama
+import PyPDF2
+import numpy as np
+from docx import Document as DocxDocument
+from langchain_core.documents import Document
 from sentence_transformers import SentenceTransformer
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_core.documents import Document
-import PyPDF2
-from docx import Document as DocxDocument
 
-# Import PersonaLoader from separate file
 from personas_loader import PersonaLoader
-
-# Assume DAL exists for MySQL/SQLAlchemy vector storage and retrieval
-try:
-    from dal import VectorDAL
-except ImportError:
-    class VectorDAL:
-        """Mock DAL to satisfy the 'act like it already exists' requirement."""
-        def __init__(self):
-            pass
-        def save_embeddings(self, chunks: List[Document], embeddings: np.ndarray):
-            print("  💾 [DAL Mock] Saving embeddings to MySQL/SQLAlchemy vector store...")
-            pass
-        def find_semantic_pairs(self, threshold: float = 0.3) -> List[Tuple[int, int, float]]:
-            print("  🔍 [DAL Mock] Fetching semantic pairs from vector store...")
-            return []
+from dal import VectorDAL
 
 # ── Distribution constants ────────────────────────────────────────────────────
 MULTI_DOC_RATIO = 0.40
@@ -53,14 +38,15 @@ MAX_RETRIES = 3
 class DocumentProcessor:
     """Handles multi-format document loading, chunking, and embedding."""
 
-    def __init__(self):
+    def __init__(self, vector_dal: VectorDAL):
         self.text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=1000,
             chunk_overlap=200,
             separators=["\n\n", "\n", ". ", " ", ""]
         )
         self.embedding_model = SentenceTransformer('all-MiniLM-L6-v2')
-        self.vector_dal = VectorDAL()
+        self.vector_dal = vector_dal
+        self.ollama_client = ollama.Client()
 
 
     def load_documents(self, source_path: str) -> List[Document]:
@@ -107,9 +93,18 @@ class DocumentProcessor:
         return chunks
 
     def create_embeddings(self, chunks: List[Document]) -> np.ndarray:
+        print("  🧠 Computing embeddings via Ollama (nomic-embed-text)...")
         texts = [c.page_content for c in chunks]
-        return self.embedding_model.encode(texts)
-
+        embeddings = []
+        
+        for text in texts:
+            response = self.ollama_client.embeddings(
+                model='nomic-embed-text', 
+                prompt=text
+            )
+            embeddings.append(response['embedding'])
+            
+        return np.array(embeddings)
     def find_semantic_pairs(
         self, chunks: List[Document], embeddings: np.ndarray, threshold: float = 0.3
     ) -> List[Tuple[int, int, float]]:
@@ -348,7 +343,8 @@ class OrchestratorQAGenerator:
         personas_path: Optional[str] = None,
         model_name: Optional[str] = None,
     ):
-        self.doc_processor = DocumentProcessor()
+        self.vector_dal = VectorDAL()
+        self.doc_processor = DocumentProcessor(vector_dal=self.vector_dal)
         _model = model_name or os.getenv("OLLAMA_MODEL", "llama3.2")
         self.qa_generator  = QAGenerator(model_name=_model)
         self.personas      = PersonaLoader.load(personas_path)
@@ -437,5 +433,22 @@ class OrchestratorQAGenerator:
 
 
 if __name__ == "__main__":
-    orchestrator = OrchestratorQAGenerator()
-    qa_data = orchestrator.generate_dataset(source_path="./Docs", num_questions=10)
+    # Initialize the Orchestrator
+    # It will automatically use "llama3.2" for Q&A because we set it as the default
+    orchestrator = OrchestratorQAGenerator(personas_path="personas.json")
+    
+    # Define where your documents are and how many Q&A pairs you want
+    SOURCE_DIRECTORY = "./Docs" 
+    TARGET_QUESTIONS = 10
+    
+    # Run the pipeline
+    print("🚀 Starting generation pipeline...")
+    final_dataset = orchestrator.generate_dataset(
+        source_path=SOURCE_DIRECTORY, 
+        num_questions=TARGET_QUESTIONS
+    )
+    
+    # Print the final output (or save it to a file)
+    import json
+    print("\n🎉 Final Dataset:")
+    print(json.dumps(final_dataset, indent=2))
